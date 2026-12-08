@@ -9,7 +9,7 @@
 </a>
 </p>
 
-A web-based full-text search tool for local directories. Easy indexing of your files, then search them instantly via a browser. Without bullshit, extremely lightweight.
+A web-based full-text search tool for local directories. Point it at your folders, let it build an index once, then search everything from the browser. Without bullshit, extremely lightweight.
 
 <p align="center">
   <img src="https://github.com/orangecoding/nanosearch/actions/workflows/ci.yml/badge.svg" alt="Tests" />
@@ -21,91 +21,99 @@ A web-based full-text search tool for local directories. Easy indexing of your f
 
 ## Features
 
-- Full-text search with SQLite FTS5 (BM25 ranking, highlighted snippets)
-- Incremental re-indexing driven by content hashes, only genuinely new or edited files are processed
-- Moved and renamed files are detected by content and re-linked without re-extracting them
-- OCR for scanned PDFs and images (Tesseract.js locally, Tesseract CLI in Docker)
-- Supports all sorts of files, e.g. PDF, DOCX, TXT, Markdown, JPG, PNG, TIFF
-- Real-time indexing progress
-- Rendering your files directly in the browser if possible
+- Full-text search on SQLite FTS5 with BM25 ranking and highlighted snippets. Prefix matching is on by default (`doc` also finds `documents`); the "Exact match" switch limits it to whole words
+- A query builder for when plain search isn't enough: combine words with AND or OR, exclude others, and it tells you in plain words (and as the raw FTS query) what you are searching for
+- Incremental re-indexing based on content hashes, so only new or edited files get extracted again. Moved and renamed files are recognised by their content and re-linked without reading them a second time
+- Re-indexing asks first: a quick update, or a full reset that rebuilds everything. An automatic re-scan every few hours is optional (`RESCAN_INTERVAL_HOURS`)
+- OCR for scanned PDFs and images, German and English (Tesseract.js locally, the Tesseract CLI in Docker)
+- Reads PDF, Word (DOCX), RTF, HTML, Markdown and plain text formats like TXT, CSV, JSON, YAML, XML or LOG. JPG, PNG and TIFF go through OCR. Only extensions listed in `EXTENSIONS` are indexed
+- Live progress while indexing, with a time estimate. Closing the tab does not stop the run
+- Preview in the browser for PDFs, images, Markdown, HTML (sandboxed) and text files. In Markdown and text files every hit is highlighted and you can jump from one to the next. Word files can't be shown by a browser, those you download
+- Works from the keyboard: `/` jumps to the search box, the arrow keys move through the results and from file to file in the preview, `N` goes to the next hit, `Esc` closes the preview
+- Listens on `127.0.0.1` unless you tell it otherwise. There is no login, so only open it up on a network you trust
 
 ---
 
 ## Screenshots
 
-| Search                       | Rendering View                       |
-| ---------------------------- | ------------------------------------ |
-| ![Search](media/screen1.png) | ![Rendering View](media/screen2.png) |
+| Search                       | Query builder                       |
+| ---------------------------- | ----------------------------------- |
+| ![Search](media/screen1.png) | ![Query builder](media/screen3.png) |
+
+![Preview](media/screen2.png)
 
 ---
 
-# Quick Start
+## Quick start
 
-## "Bare Metal"
+### Bare metal
 
-**Prerequisites:** Node 22
+**Prerequisites:** Node 22 or newer
 
 ```bash
-# 1. Install dependencies + download Tesseract language data (~25 MB, once)
+# 1. Install dependencies and download the Tesseract language data (~25 MB, once)
 yarn inst
 
-# 2. Configure
+# 2. Configure: at least set SEARCH_DIRS to the folders you want to search
 cp .env.example .env
 
-# 4. Start the app
+# 3. Build the frontend and start the app
 yarn start
 ```
 
-Open `http://localhost:3000`, click **Create Index**, then search.
+Open `http://localhost:3000`, click **Create index**, then search.
 
-## Development
+### Development
 
-**Prerequisites:** Node 22
+**Prerequisites:** Node 22 or newer
 
 ```bash
-# 1. Install dependencies + download Tesseract language data (~25 MB, once)
+# 1. Install dependencies and download the Tesseract language data (~25 MB, once)
 yarn inst
 
 # 2. Configure
 cp .env.example .env
 
-# 3. Start the backend (Terminal 1)
-cd lib/backend
-node --no-deprecation --watch src/server.js
+# 3. Start the backend with auto-reload (terminal 1)
+yarn --cwd lib/backend dev
 
-# 4. Start the frontend (Terminal 2)
+# 4. Start the Vite dev server for the frontend (terminal 2)
 yarn dev
 ```
 
-Open `http://localhost:5173`, click **Create Index**, then search.
+Open `http://localhost:5173`, click **Create index**, then search. Vite forwards `/api` to `127.0.0.1:3000`, so leave `PORT` at `3000` while you develop.
+
+`yarn test` runs the backend and frontend tests, `yarn lint` runs ESLint.
 
 ---
 
 ## Docker
 
 ```bash
-# 2. Configure
+# 1. Configure
 cp .env.example .env
 
-# 2. Add volume mounts to docker-compose.yml for each directory in SEARCH_DIRS
+# 2. Add a volume mount to docker-compose.yml for each directory in SEARCH_DIRS
 # See the comment block in docker-compose.yml
 
 # 3. Start
 docker compose up -d
 ```
 
-Open `http://localhost:3000`, click **Create Index**, then search.
+Open `http://localhost:3000`, click **Create index**, then search.
+
+The compose file sets `HOST=0.0.0.0` and `OCR_BACKEND=cli` and keeps the database in `./db` on the host. Docker publishes the port on every interface of your machine, which means the app is reachable from your network. If it should stay on this machine, change the port line to `'127.0.0.1:${PORT:-3000}:${PORT:-3000}'`.
 
 ---
 
 ## Configuration
 
-All options are set via environment variables (or `.env` at the project root):
+All options are set via environment variables (or `.env` at the project root). A variable that is already set in the environment wins over `.env`.
 
 | Variable                | Default              | Description                                                                          |
 | ----------------------- | -------------------- | ------------------------------------------------------------------------------------ |
 | `SEARCH_DIRS`           | _(required)_         | Comma-separated list of directories to index                                         |
-| `DB_PATH`               | `./db/nanosearch.db` | Path to the SQLite database file                                                     |
+| `DB_PATH`               | `./db/nanosearch.db` | Path to the SQLite database file. A relative path starts at the project root.        |
 | `OCR_BACKEND`           | `js`                 | `js` (Tesseract.js) or `cli` (Tesseract CLI)                                         |
 | `PORT`                  | `3000`               | Backend port                                                                         |
 | `HOST`                  | `127.0.0.1`          | Interface to listen on. `0.0.0.0` exposes the unauthenticated API to your network.   |
@@ -113,6 +121,10 @@ All options are set via environment variables (or `.env` at the project root):
 | `RESCAN_INTERVAL_HOURS` | `0`                  | Automatically re-scan and re-index new/changed files every X hours. `0` disables it. |
 | `EXTENSIONS`            | _(see .env.example)_ | Complete list of extensions to index. Nothing is indexed unless listed here.         |
 | `EXCLUDE`               | _(empty)_            | Comma-separated glob patterns for files and folders to skip. See below.              |
+
+The example list in `.env.example` leaves out `.html`, `.jpg` and `.png`. Add them to `EXTENSIONS` if you want web pages or photos in the index. An extension nanosearch has no extractor for is read as plain text.
+
+After changing `SEARCH_DIRS`, pick **Full reset** in the Re-index dialog.
 
 ### Excluding files and folders
 
@@ -131,14 +143,14 @@ EXCLUDE=_*,@Recycle,Archive/old,*.draft.txt
 
 ---
 
-## OCR Backends
+## OCR backends
 
-| Backend | How                                      | When to use              |
-| ------- | ---------------------------------------- | ------------------------ |
-| `js`    | Tesseract.js (pure Node, no system deps) | Local development        |
-| `cli`   | System `tesseract` binary                | Docker (default), faster |
+| Backend | How                                      | When to use                              |
+| ------- | ---------------------------------------- | ---------------------------------------- |
+| `js`    | Tesseract.js (pure Node, no system deps) | Bare metal and development (default)     |
+| `cli`   | System `tesseract` binary                | Docker (set by the compose file), faster |
 
-Both backends recognise German and English simultaneously (`deu+eng`).
+Both backends recognise German and English at the same time (`deu+eng`).
 
 ### Scanned PDFs
 

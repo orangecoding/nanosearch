@@ -11,5 +11,6 @@
   "inputTokensBilled": 9496624,
   "turnUsedGraft": false,
   "graftTurns": 1,
-  "lastTallyUuid": "e1e1d44e-4438-4e03-a131-a729666bb532"
+  "lastTallyUuid": "e1e1d44e-4438-4e03-a131-a729666bb532",
+  "summarized": true
 }
