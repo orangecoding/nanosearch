@@ -112,6 +112,22 @@ All options are set via environment variables (or `.env` at the project root):
 | `LOG_LEVEL`             | `info`               | Pino log level                                                                       |
 | `RESCAN_INTERVAL_HOURS` | `0`                  | Automatically re-scan and re-index new/changed files every X hours. `0` disables it. |
 | `EXTENSIONS`            | _(see .env.example)_ | Complete list of extensions to index. Nothing is indexed unless listed here.         |
+| `EXCLUDE`               | _(empty)_            | Comma-separated glob patterns for files and folders to skip. See below.              |
+
+### Excluding files and folders
+
+Every directory in `SEARCH_DIRS` is indexed including all of its subfolders. Use `EXCLUDE` to leave parts of that tree out without touching the files themselves:
+
+```bash
+EXCLUDE=_*,@Recycle,Archive/old,*.draft.txt
+```
+
+- A pattern **without** `/` is matched against the name of every file and folder, at any depth (`_*` skips every folder or file whose name starts with an underscore).
+- A pattern **with** `/` is matched against the path relative to the search directory (`Archive/old` skips that one folder, `**/drafts` skips every folder named `drafts`).
+- `*` matches anything except `/`, `**` also matches `/`, `?` matches one character. Matching is case-insensitive.
+- A folder that matches is skipped together with everything below it. Hidden folders (names starting with `.`) are always skipped.
+- Files that were indexed before and are now excluded disappear from the index on the next update.
+- In a `.env` file, put the value in double quotes if it contains `#` (`EXCLUDE="#*,_*"`), otherwise the rest of the line is read as a comment.
 
 ---
 
