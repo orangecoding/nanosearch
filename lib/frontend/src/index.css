@@ -1068,7 +1068,7 @@ dialog::backdrop {
   backdrop-filter: blur(6px);
 }
 
-.reindex-panel {
+.dialog-panel {
   width: 540px;
   max-width: 100%;
   display: flex;
@@ -1081,24 +1081,24 @@ dialog::backdrop {
   box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.8);
 }
 
-.reindex-head {
+.dialog-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
 }
 
-.reindex-head .btn--icon {
+.dialog-head .btn--icon {
   margin: -8px -8px 0 0;
 }
 
-.reindex-title {
+.dialog-title {
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.015em;
 }
 
-.reindex-subtitle {
+.dialog-subtitle {
   margin-top: 4px;
   font-size: 14px;
   color: var(--color-muted);
@@ -1249,6 +1249,41 @@ dialog::backdrop {
   justify-content: flex-end;
   gap: 10px;
   padding-top: 4px;
+}
+
+/* Index settings: read-only lists of what the server indexes */
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-list {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.settings-list code {
+  display: inline-block;
+  padding: 3px 8px;
+  font-size: 13px;
+  /* A path has no spaces to break at and would push the panel off the screen. */
+  overflow-wrap: anywhere;
+}
+
+.settings-note {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-muted);
 }
 
 /* ---- Footer ---- */
@@ -1828,6 +1863,19 @@ mark.doc-hit.is-active {
   color: var(--color-muted);
 }
 
+/* Below this width the labelled settings button would push the header actions
+   into a second row. Icon only then, the name stays through aria-label. */
+@media (max-width: 720px) {
+  .header-settings {
+    width: 44px;
+    padding: 0;
+  }
+
+  .header-settings-label {
+    display: none;
+  }
+}
+
 /* ---- Small screens ---- */
 @media (max-width: 640px) {
   .app-header {
@@ -1844,6 +1892,12 @@ mark.doc-hit.is-active {
 
   .app-footer {
     padding: 16px;
+  }
+
+  /* Makes room for the settings button: with a real file count the three
+     header actions do not fit into one row on a phone otherwise. */
+  .status-chip-suffix {
+    display: none;
   }
 
   .shortcut-hint,
@@ -1871,7 +1925,7 @@ mark.doc-hit.is-active {
 
   .progress-card,
   .qb,
-  .reindex-panel {
+  .dialog-panel {
     padding: 20px;
   }
 

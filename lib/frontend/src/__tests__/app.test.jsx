@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, act } from '@testing-library/react'
+import { render, screen, waitFor, act, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../App.jsx'
 
@@ -128,5 +128,87 @@ describe('App', () => {
     await user.click(await screen.findByRole('button', { name: /re-index/i }))
     await user.click(screen.getByRole('button', { name: /update/i }))
     await waitFor(() => expect(screen.getByRole('button', { name: /indexing/i })).toBeDisabled())
+  })
+
+  it('opens the re-index dialog with the update option focused', async () => {
+    const user = userEvent.setup()
+    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 1 }) })
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /re-index/i }))
+
+    expect(screen.getByRole('radio', { name: /^update/i })).toHaveFocus()
+  })
+
+  it('closes the re-index dialog on Escape without starting a run', async () => {
+    const user = userEvent.setup()
+    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 1 }) })
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /re-index/i }))
+    await user.keyboard('{Escape}')
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(fetch).not.toHaveBeenCalledWith('/api/index', expect.anything())
+  })
+
+  it('shows in the header how many files are indexed', async () => {
+    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 42 }) })
+    render(<App />)
+    expect(await screen.findByText(/42 files/)).toHaveTextContent('42 files indexed')
+  })
+})
+
+describe('App index settings', () => {
+  const settings = { searchDirs: ['/docs'], extensions: ['.pdf'], exclude: ['_*'] }
+
+  beforeEach(() => {
+    vi.spyOn(globalThis, 'fetch')
+    globalThis.EventSource = vi.fn(function () {
+      return { onmessage: null, onerror: null, close: vi.fn() }
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('shows the settings in a dialog opened from the header', async () => {
+    const user = userEvent.setup()
+    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 2, settings }) })
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Index settings' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Index settings' })
+    expect(within(dialog).getByText('/docs')).toBeInTheDocument()
+    expect(within(dialog).getByText('.pdf')).toBeInTheDocument()
+    expect(within(dialog).getByText('_*')).toBeInTheDocument()
+    // The values came with the status that was loaded anyway; opening asks for nothing.
+    expect(fetch).toHaveBeenCalledOnce()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('tells in the dialog what the last scan skipped', async () => {
+    const user = userEvent.setup()
+    const lastScan = { excludedDirs: 2, excludedFiles: 1 }
+    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 2, settings, lastScan }) })
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Index settings' }))
+
+    expect(screen.getByText(/skipped 2 folders and 1 file because of this pattern/i)).toBeInTheDocument()
+  })
+
+  it('offers the settings before an index exists', async () => {
+    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: false, fileCount: 0, settings }) })
+    render(<App />)
+    expect(await screen.findByRole('button', { name: 'Index settings' })).toBeInTheDocument()
+  })
+
+  it('offers no settings as long as the server has not sent any', async () => {
+    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 2 }) })
+    render(<App />)
+    await screen.findByRole('button', { name: /re-index/i })
+    expect(screen.queryByRole('button', { name: 'Index settings' })).not.toBeInTheDocument()
   })
 })

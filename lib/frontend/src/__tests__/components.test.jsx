@@ -4,9 +4,11 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, act, waitFor } from '@testing-library/react'
+import { render, screen, act, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Dialog } from '../components/Dialog.jsx'
 import { DocumentViewer } from '../components/DocumentViewer.jsx'
+import { IndexSettingsDialog } from '../components/IndexSettingsDialog.jsx'
 import { StatusBanner } from '../components/StatusBanner.jsx'
 import { ProgressOverlay } from '../components/ProgressOverlay.jsx'
 import { ResultItem } from '../components/ResultItem.jsx'
@@ -360,5 +362,192 @@ describe('QueryBuilder', () => {
       { mode: 'exclude', text: 'draft' },
     ])
     expect(expression).toBe('("invoice"* OR "receipt"*) NOT "draft"*')
+  })
+})
+
+describe('Dialog', () => {
+  /**
+   * Renders the shell around one paragraph.
+   * @param {() => void} [onClose]
+   */
+  function renderDialog(onClose = () => {}) {
+    render(
+      <Dialog title="Index settings" subtitle="What gets indexed." onClose={onClose}>
+        <p>Body text</p>
+      </Dialog>,
+    )
+  }
+
+  it('is named by its title and described by its subtitle', () => {
+    renderDialog()
+    expect(screen.getByRole('dialog', { name: 'Index settings' })).toHaveAccessibleDescription('What gets indexed.')
+  })
+
+  it('puts the focus on the close button when nothing else asks for it', () => {
+    renderDialog()
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus()
+  })
+
+  it('puts the focus on the element marked data-autofocus', () => {
+    render(
+      <Dialog title="Pick one" subtitle="Two fields." onClose={() => {}}>
+        <input aria-label="First field" />
+        <input aria-label="Second field" data-autofocus />
+      </Dialog>,
+    )
+    expect(screen.getByRole('textbox', { name: 'Second field' })).toHaveFocus()
+  })
+
+  it('closes through the close button', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderDialog(onClose)
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('closes on Escape', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderDialog(onClose)
+    await user.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('closes on a click on the backdrop, not on a click inside the panel', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderDialog(onClose)
+    await user.click(screen.getByText('Body text'))
+    expect(onClose).not.toHaveBeenCalled()
+    // A click on the backdrop reports the dialog element itself as its target.
+    await user.click(screen.getByRole('dialog'))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('stays open when a text selection started in the panel ends on the backdrop', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderDialog(onClose)
+    // Press on the text, drag past the edge of the panel, let go over the backdrop.
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: screen.getByText('Body text') },
+      { target: screen.getByRole('dialog') },
+      { keys: '[/MouseLeft]' },
+    ])
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
+describe('IndexSettingsDialog', () => {
+  const settings = {
+    searchDirs: ['/volume1/documents', '/volume1/scans'],
+    extensions: ['.pdf', '.docx'],
+    exclude: ['_*', 'Archive/old'],
+  }
+
+  /**
+   * The values shown in the list under the given heading.
+   * @param {string} name
+   * @returns {string[]}
+   */
+  function valuesOf(name) {
+    return within(screen.getByRole('list', { name }))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+  }
+
+  it('lists folders, file types and exclude patterns under their own heading', () => {
+    render(<IndexSettingsDialog settings={settings} onClose={() => {}} />)
+    expect(valuesOf('Folders')).toEqual(['/volume1/documents', '/volume1/scans'])
+    expect(valuesOf('File types')).toEqual(['.pdf', '.docx'])
+    expect(valuesOf('Excluded')).toEqual(['_*', 'Archive/old'])
+  })
+
+  it('shows a value that is configured twice as often as it is configured', () => {
+    // The configuration is not deduplicated, so values cannot serve as React keys.
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<IndexSettingsDialog settings={{ ...settings, extensions: ['.pdf', '.pdf'] }} onClose={() => {}} />)
+    expect(valuesOf('File types')).toEqual(['.pdf', '.pdf'])
+    expect(errors).not.toHaveBeenCalled()
+    errors.mockRestore()
+  })
+
+  it.each([
+    ['searchDirs', /no folders configured, so nothing is indexed/i],
+    ['extensions', /no file types configured, so nothing is indexed/i],
+    ['exclude', /no exclude patterns configured/i],
+  ])('says what an empty %s list means', (field, message) => {
+    render(<IndexSettingsDialog settings={{ ...settings, [field]: [] }} onClose={() => {}} />)
+    expect(screen.getByText(message)).toBeInTheDocument()
+  })
+
+  it('shows no such hint for a list that has entries', () => {
+    render(<IndexSettingsDialog settings={settings} onClose={() => {}} />)
+    expect(screen.queryByText(/so nothing is indexed|no exclude patterns/i)).not.toBeInTheDocument()
+  })
+
+  it('mentions the hidden folders even when nothing is excluded', () => {
+    render(<IndexSettingsDialog settings={{ ...settings, exclude: [] }} onClose={() => {}} />)
+    expect(screen.getByText(/hidden folders/i)).toBeInTheDocument()
+  })
+
+  it('closes through the close button', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(<IndexSettingsDialog settings={settings} onClose={onClose} />)
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  describe('what the last scan skipped', () => {
+    const folderNote = ' A skipped folder counts once, whatever is inside it.'
+
+    it.each([
+      [3, 12, `The last run skipped 3 folders and 12 files because of these patterns.${folderNote}`],
+      [1, 1, `The last run skipped 1 folder and 1 file because of these patterns.${folderNote}`],
+      [2, 0, `The last run skipped 2 folders because of these patterns.${folderNote}`],
+      [0, 5, 'The last run skipped 5 files because of these patterns.'],
+      [0, 0, 'The last run skipped nothing because of these patterns.'],
+    ])('puts %i folders and %i files into words', (excludedDirs, excludedFiles, sentence) => {
+      render(<IndexSettingsDialog settings={settings} lastScan={{ excludedDirs, excludedFiles }} onClose={() => {}} />)
+      expect(screen.getByText(sentence)).toBeInTheDocument()
+    })
+
+    it.each([
+      ['The last run skipped 2 files because of this pattern.', { excludedDirs: 0, excludedFiles: 2 }],
+      ['The last run skipped nothing because of this pattern.', { excludedDirs: 0, excludedFiles: 0 }],
+    ])('with a single pattern configured it says "%s"', (sentence, lastScan) => {
+      render(<IndexSettingsDialog settings={{ ...settings, exclude: ['_*'] }} lastScan={lastScan} onClose={() => {}} />)
+      expect(screen.getByText(sentence)).toBeInTheDocument()
+    })
+
+    it('groups the digits of a large count the way the file count in the header does', () => {
+      render(
+        <IndexSettingsDialog
+          settings={settings}
+          lastScan={{ excludedDirs: 0, excludedFiles: 12430 }}
+          onClose={() => {}}
+        />,
+      )
+      const files = (12430).toLocaleString()
+      expect(screen.getByText(`The last run skipped ${files} files because of these patterns.`)).toBeInTheDocument()
+    })
+
+    it('says nothing about a run as long as the server has not scanned', () => {
+      render(<IndexSettingsDialog settings={settings} lastScan={null} onClose={() => {}} />)
+      expect(screen.queryByText(/the last run/i)).not.toBeInTheDocument()
+    })
+
+    it('says nothing about a run when no pattern is configured', () => {
+      render(
+        <IndexSettingsDialog
+          settings={{ ...settings, exclude: [] }}
+          lastScan={{ excludedDirs: 0, excludedFiles: 0 }}
+          onClose={() => {}}
+        />,
+      )
+      expect(screen.queryByText(/the last run/i)).not.toBeInTheDocument()
+    })
   })
 })

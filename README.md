@@ -25,6 +25,7 @@ A web-based full-text search tool for local directories. Point it at your folder
 - A query builder for when plain search isn't enough: combine words with AND or OR, exclude others, and it tells you in plain words (and as the raw FTS query) what you are searching for
 - Incremental re-indexing based on content hashes, so only new or edited files get extracted again. Moved and renamed files are recognised by their content and re-linked without reading them a second time
 - Re-indexing asks first: a quick update, or a full reset that rebuilds everything. An automatic re-scan every few hours is optional (`RESCAN_INTERVAL_HOURS`)
+- "Index settings" in the header shows which folders, file types and exclude patterns are active. That usually answers "why can't I find this file?" without a look at the server
 - OCR for scanned PDFs and images, German and English (Tesseract.js locally, the Tesseract CLI in Docker)
 - Reads PDF, Word (DOCX), RTF, HTML, Markdown and plain text formats like TXT, CSV, JSON, YAML, XML or LOG. JPG, PNG and TIFF go through OCR. Only extensions listed in `EXTENSIONS` are indexed
 - Live progress while indexing, with a time estimate. Closing the tab does not stop the run
@@ -126,6 +127,8 @@ The example list in `.env.example` leaves out `.html`, `.jpg` and `.png`. Add th
 
 After changing `SEARCH_DIRS`, pick **Full reset** in the Re-index dialog.
 
+The values of `SEARCH_DIRS`, `EXTENSIONS` and `EXCLUDE` the server is running with are shown under **Index settings** in the header. `GET /api/status` returns them to everyone who can open nanosearch, exclude patterns included. No other variable leaves the server.
+
 ### Excluding files and folders
 
 Every directory in `SEARCH_DIRS` is indexed including all of its subfolders. Use `EXCLUDE` to leave parts of that tree out without touching the files themselves:
@@ -139,6 +142,7 @@ EXCLUDE=_*,@Recycle,Archive/old,*.draft.txt
 - `*` matches anything except `/`, `**` also matches `/`, `?` matches one character. Matching is case-insensitive.
 - A folder that matches is skipped together with everything below it. Hidden folders (names starting with `.`) are always skipped.
 - Files that were indexed before and are now excluded disappear from the index on the next update.
+- **Index settings** in the header shows how many folders and files the last run skipped because of `EXCLUDE`. A skipped folder counts once, whatever is inside it, and a file only counts if its extension is listed in `EXTENSIONS`. The numbers are kept in memory, so after a restart the line is missing until the next run.
 - In a `.env` file, put the value in double quotes if it contains `#` (`EXCLUDE="#*,_*"`), otherwise the rest of the line is read as a comment.
 
 ---

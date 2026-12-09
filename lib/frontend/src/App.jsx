@@ -10,7 +10,9 @@ import { ProgressOverlay } from './components/ProgressOverlay.jsx'
 import { StatusBanner } from './components/StatusBanner.jsx'
 import { QueryBuilder } from './components/QueryBuilder.jsx'
 import { DocumentViewer } from './components/DocumentViewer.jsx'
-import { AlertIcon, HeartIcon, RefreshIcon, SearchIcon, SlidersIcon, XIcon } from './components/Icons.jsx'
+import { Dialog } from './components/Dialog.jsx'
+import { IndexSettingsDialog } from './components/IndexSettingsDialog.jsx'
+import { AlertIcon, HeartIcon, InfoIcon, RefreshIcon, SearchIcon, SlidersIcon } from './components/Icons.jsx'
 import { useIndexStatus } from './hooks/useIndexStatus.js'
 import { useSSE } from './hooks/useSSE.js'
 import { useSearch } from './hooks/useSearch.js'
@@ -56,16 +58,21 @@ function StatusChip({ appStatus, fileCount, percent }) {
   return (
     <span className="status-chip status-chip--ok">
       <span className="status-dot" />
-      {fileCount.toLocaleString()} {fileCount === 1 ? 'file' : 'files'} indexed
+      {/* One flex item, so the chip's gap does not open up in front of "indexed". */}
+      <span>
+        {fileCount.toLocaleString()} {fileCount === 1 ? 'file' : 'files'}
+        <span className="status-chip-suffix"> indexed</span>
+      </span>
     </span>
   )
 }
 
 /**
- * Sticky header with the wordmark, the index status and the re-index action.
- * @param {{ appStatus: AppStatus, fileCount: number, percent?: number, onReindex: () => void }} props
+ * Sticky header with the wordmark, the index status, the index settings and
+ * the re-index action. The settings button is left out without `onShowSettings`.
+ * @param {{ appStatus: AppStatus, fileCount: number, percent?: number, onReindex: () => void, onShowSettings?: () => void }} props
  */
-function Header({ appStatus, fileCount, percent, onReindex }) {
+function Header({ appStatus, fileCount, percent, onReindex, onShowSettings }) {
   return (
     <header className="app-header">
       <div className="brand">
@@ -78,6 +85,17 @@ function Header({ appStatus, fileCount, percent, onReindex }) {
       </div>
       <div className="header-actions">
         <StatusChip appStatus={appStatus} fileCount={fileCount} percent={percent} />
+        {onShowSettings && (
+          <button
+            type="button"
+            className="btn btn--ghost header-settings"
+            aria-label="Index settings"
+            onClick={onShowSettings}
+          >
+            <InfoIcon />
+            <span className="header-settings-label">Index settings</span>
+          </button>
+        )}
         {appStatus === 'ready' && (
           <button type="button" className="btn btn--secondary" onClick={onReindex}>
             <RefreshIcon />
@@ -147,94 +165,60 @@ function SearchTips({ onOpenBuilder }) {
  */
 function ReindexDialog({ onChoice, onClose }) {
   const [full, setFull] = useState(false)
-  const dialogRef = useRef(null)
-
-  useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog || dialog.open) return
-    // showModal gives focus trapping, Escape and the backdrop for free.
-    if (typeof dialog.showModal === 'function') dialog.showModal()
-    else dialog.setAttribute('open', '')
-    dialog.querySelector('input:checked')?.focus()
-  }, [])
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="reindex-dialog"
-      aria-labelledby="reindex-title"
-      aria-describedby="reindex-subtitle"
-      onCancel={(e) => {
-        e.preventDefault()
-        onClose()
-      }}
-      onKeyDown={(e) => e.key === 'Escape' && onClose()}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div className="reindex-panel">
-        <div className="reindex-head">
-          <div>
-            <h2 id="reindex-title" className="reindex-title">
-              Re-index
-            </h2>
-            <p id="reindex-subtitle" className="reindex-subtitle">
-              How should the index be brought up to date?
-            </p>
-          </div>
-          <button type="button" className="btn btn--ghost btn--icon" aria-label="Close" onClick={onClose}>
-            <XIcon size={18} />
-          </button>
+    <Dialog title="Re-index" subtitle="How should the index be brought up to date?" onClose={onClose}>
+      <fieldset className="reindex-options">
+        <legend className="sr-only">Re-index mode</legend>
+        <label className={`reindex-option${full ? '' : ' is-selected'}`}>
+          <input
+            type="radio"
+            name="reindex-mode"
+            className="radio"
+            checked={!full}
+            onChange={() => setFull(false)}
+            data-autofocus
+          />
+          <span className="reindex-option-text">
+            <span className="reindex-option-name">
+              Update <span className="badge badge--success">Recommended</span>
+            </span>
+            <span className="reindex-option-desc">
+              Keeps the current index. Only files that were added, edited, moved or deleted get processed. Fast.
+            </span>
+          </span>
+        </label>
+        <label className={`reindex-option reindex-option--danger${full ? ' is-selected' : ''}`}>
+          <input type="radio" name="reindex-mode" className="radio" checked={full} onChange={() => setFull(true)} />
+          <span className="reindex-option-text">
+            <span className="reindex-option-name">Full reset</span>
+            <span className="reindex-option-desc">
+              Deletes the index and rebuilds it from scratch. Use this after changing <code>SEARCH_DIRS</code>.
+            </span>
+          </span>
+        </label>
+      </fieldset>
+
+      {full && (
+        <div className="callout callout--danger" role="alert">
+          <AlertIcon size={18} />
+          <span>
+            The current index is deleted right away. Rebuilding reads every file again, which can take a long time with
+            many scanned images.
+          </span>
         </div>
+      )}
 
-        <fieldset className="reindex-options">
-          <legend className="sr-only">Re-index mode</legend>
-          <label className={`reindex-option${full ? '' : ' is-selected'}`}>
-            <input type="radio" name="reindex-mode" className="radio" checked={!full} onChange={() => setFull(false)} />
-            <span className="reindex-option-text">
-              <span className="reindex-option-name">
-                Update <span className="badge badge--success">Recommended</span>
-              </span>
-              <span className="reindex-option-desc">
-                Keeps the current index. Only files that were added, edited, moved or deleted get processed. Fast.
-              </span>
-            </span>
-          </label>
-          <label className={`reindex-option reindex-option--danger${full ? ' is-selected' : ''}`}>
-            <input type="radio" name="reindex-mode" className="radio" checked={full} onChange={() => setFull(true)} />
-            <span className="reindex-option-text">
-              <span className="reindex-option-name">Full reset</span>
-              <span className="reindex-option-desc">
-                Deletes the index and rebuilds it from scratch. Use this after changing <code>SEARCH_DIRS</code>.
-              </span>
-            </span>
-          </label>
-        </fieldset>
-
-        {full && (
-          <div className="callout callout--danger" role="alert">
-            <AlertIcon size={18} />
-            <span>
-              The current index is deleted right away. Rebuilding reads every file again, which can take a long time
-              with many scanned images.
-            </span>
-          </div>
-        )}
-
-        <div className="reindex-actions">
-          <button type="button" className="btn btn--secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className={`btn ${full ? 'btn--danger' : 'btn--primary'}`}
-            onClick={() => onChoice(full)}
-          >
-            <RefreshIcon />
-            {full ? 'Reset and rebuild' : 'Start update'}
-          </button>
-        </div>
+      <div className="reindex-actions">
+        <button type="button" className="btn btn--secondary" onClick={onClose}>
+          Cancel
+        </button>
+        <button type="button" className={`btn ${full ? 'btn--danger' : 'btn--primary'}`} onClick={() => onChoice(full)}>
+          <RefreshIcon />
+          {full ? 'Reset and rebuild' : 'Start update'}
+        </button>
       </div>
-    </dialog>
+    </Dialog>
   )
 }
 
@@ -248,6 +232,7 @@ export default function App() {
   const [appStatus, setAppStatus] = useState('loading')
   const [progress, setProgress] = useState(null)
   const [reindexOpen, setReindexOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [tab, setTab] = useState('search')
   const [selectedResult, setSelectedResult] = useState(null)
 
@@ -256,7 +241,15 @@ export default function App() {
   const donePendingRef = useRef(false)
   const wasViewerOpenRef = useRef(false)
 
-  const { indexed, fileCount, indexing: serverIndexing, loading: statusLoading, refetch } = useIndexStatus()
+  const {
+    indexed,
+    fileCount,
+    indexing: serverIndexing,
+    settings,
+    lastScan,
+    loading: statusLoading,
+    refetch,
+  } = useIndexStatus()
   const { results, setResults, query, setQuery, exact, setExact, searchRaw, searching } = useSearch()
 
   const isIndexing = appStatus === 'indexing'
@@ -401,6 +394,7 @@ export default function App() {
         fileCount={fileCount}
         percent={progress?.percent}
         onReindex={() => setReindexOpen(true)}
+        onShowSettings={settings ? () => setSettingsOpen(true) : undefined}
       />
       <main className={`app-main${isViewerOpen ? ' app-main--wide' : ''}`}>
         <h1 className="sr-only">nanosearch, full-text search for your documents</h1>
@@ -521,6 +515,9 @@ export default function App() {
         )}
 
         {reindexOpen && <ReindexDialog onChoice={handleReindexChoice} onClose={() => setReindexOpen(false)} />}
+        {settingsOpen && settings && (
+          <IndexSettingsDialog settings={settings} lastScan={lastScan} onClose={() => setSettingsOpen(false)} />
+        )}
       </main>
       <Footer />
     </>
