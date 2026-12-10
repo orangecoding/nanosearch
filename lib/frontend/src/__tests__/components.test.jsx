@@ -670,6 +670,31 @@ describe('SettingsDialog, MCP tab', () => {
     )
   })
 
+  it('copies the real token without the Clipboard API, from inside the open dialog', async () => {
+    // Over plain http on a LAN address there is no Clipboard API. The fallback
+    // has to select its text inside the modal dialog: everything outside it is
+    // inert, and a copy from there takes whatever the page has selected.
+    const user = userEvent.setup()
+    mockApi()
+    await openMcpTab(user)
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('not allowed'))
+    const copied = []
+    document.execCommand = vi.fn(() => {
+      const area = document.activeElement
+      copied.push({ inDialog: area.closest('dialog') !== null, text: area.value })
+      return true
+    })
+
+    try {
+      await user.click(screen.getByRole('button', { name: 'Copy token' }))
+      expect(copied).toEqual([{ inDialog: true, text: token }])
+      expect(screen.getByRole('button', { name: 'Copied: token' })).toHaveFocus()
+    } finally {
+      // jsdom has no execCommand of its own.
+      delete document.execCommand
+    }
+  })
+
   it('shows the token on request', async () => {
     const user = userEvent.setup()
     mockApi()
