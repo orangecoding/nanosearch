@@ -1058,6 +1058,9 @@ dialog {
   margin: auto;
   border: none;
   padding: 0;
+  /* Same corners as the panel: a click on its text focuses the dialog itself,
+     and the focus ring follows this outline. */
+  border-radius: var(--radius-2xl);
   background: transparent;
   color: var(--color-text);
   max-width: calc(100vw - 32px);
@@ -1895,9 +1898,16 @@ mark.doc-hit.is-active {
   }
 
   /* Makes room for the settings button: with a real file count the three
-     header actions do not fit into one row on a phone otherwise. */
+     header actions do not fit into one row on a phone otherwise. Hidden the
+     .sr-only way, so screen readers still say "files indexed", not "files". */
   .status-chip-suffix {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
   }
 
   .shortcut-hint,

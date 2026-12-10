@@ -111,17 +111,17 @@ The compose file sets `HOST=0.0.0.0` and `OCR_BACKEND=cli` and keeps the databas
 
 All options are set via environment variables (or `.env` at the project root). A variable that is already set in the environment wins over `.env`.
 
-| Variable                | Default              | Description                                                                          |
-| ----------------------- | -------------------- | ------------------------------------------------------------------------------------ |
-| `SEARCH_DIRS`           | _(required)_         | Comma-separated list of directories to index                                         |
-| `DB_PATH`               | `./db/nanosearch.db` | Path to the SQLite database file. A relative path starts at the project root.        |
-| `OCR_BACKEND`           | `js`                 | `js` (Tesseract.js) or `cli` (Tesseract CLI)                                         |
-| `PORT`                  | `3000`               | Backend port                                                                         |
-| `HOST`                  | `127.0.0.1`          | Interface to listen on. `0.0.0.0` exposes the unauthenticated API to your network.   |
-| `LOG_LEVEL`             | `info`               | Pino log level                                                                       |
-| `RESCAN_INTERVAL_HOURS` | `0`                  | Automatically re-scan and re-index new/changed files every X hours. `0` disables it. |
-| `EXTENSIONS`            | _(see .env.example)_ | Complete list of extensions to index. Nothing is indexed unless listed here.         |
-| `EXCLUDE`               | _(empty)_            | Comma-separated glob patterns for files and folders to skip. See below.              |
+| Variable                | Default              | Description                                                                               |
+| ----------------------- | -------------------- | ----------------------------------------------------------------------------------------- |
+| `SEARCH_DIRS`           | _(required)_         | Comma-separated list of directories to index. A relative path starts at the project root. |
+| `DB_PATH`               | `./db/nanosearch.db` | Path to the SQLite database file. A relative path starts at the project root.             |
+| `OCR_BACKEND`           | `js`                 | `js` (Tesseract.js) or `cli` (Tesseract CLI)                                              |
+| `PORT`                  | `3000`               | Backend port                                                                              |
+| `HOST`                  | `127.0.0.1`          | Interface to listen on. `0.0.0.0` exposes the unauthenticated API to your network.        |
+| `LOG_LEVEL`             | `info`               | Pino log level                                                                            |
+| `RESCAN_INTERVAL_HOURS` | `0`                  | Automatically re-scan and re-index new/changed files every X hours. `0` disables it.      |
+| `EXTENSIONS`            | _(see .env.example)_ | Complete list of extensions to index. Nothing is indexed unless listed here.              |
+| `EXCLUDE`               | _(empty)_            | Comma-separated glob patterns for files and folders to skip. See below.                   |
 
 The example list in `.env.example` leaves out `.html`, `.jpg` and `.png`. Add them to `EXTENSIONS` if you want web pages or photos in the index. An extension nanosearch has no extractor for is read as plain text.
 
@@ -131,7 +131,7 @@ The values of `SEARCH_DIRS`, `EXTENSIONS` and `EXCLUDE` the server is running wi
 
 ### Excluding files and folders
 
-Every directory in `SEARCH_DIRS` is indexed including all of its subfolders. Use `EXCLUDE` to leave parts of that tree out without touching the files themselves:
+Every directory in `SEARCH_DIRS` is indexed including all of its subfolders. A folder that sits inside another one from the list is still read only once, and it is indexed even if an `EXCLUDE` pattern matches its name. Use `EXCLUDE` to leave parts of that tree out without touching the files themselves:
 
 ```bash
 EXCLUDE=_*,@Recycle,Archive/old,*.draft.txt

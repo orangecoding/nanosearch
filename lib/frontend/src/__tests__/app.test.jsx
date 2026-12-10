@@ -18,7 +18,7 @@ describe('App', () => {
   afterEach(() => vi.restoreAllMocks())
 
   it('shows disabled search box and Create Index button when no index', async () => {
-    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: false, fileCount: 0 }) })
+    fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: false, fileCount: 0 }) })
     render(<App />)
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /create index/i })).toBeInTheDocument()
@@ -27,7 +27,7 @@ describe('App', () => {
   })
 
   it('shows Re-Index button and active search box when index exists', async () => {
-    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 42 }) })
+    fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 42 }) })
     render(<App />)
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /re-index/i })).toBeInTheDocument()
@@ -38,7 +38,7 @@ describe('App', () => {
   it('enters indexing state when index button is clicked', async () => {
     const user = userEvent.setup()
     fetch
-      .mockResolvedValueOnce({ json: () => Promise.resolve({ indexed: false, fileCount: 0 }) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ indexed: false, fileCount: 0 }) })
       .mockResolvedValueOnce({ status: 202, json: () => Promise.resolve({ started: true }) })
 
     render(<App />)
@@ -66,13 +66,13 @@ describe('App', () => {
     })
 
     fetch
-      .mockResolvedValueOnce({ json: () => Promise.resolve({ indexed: false, fileCount: 0 }) })
+      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ indexed: false, fileCount: 0 }) })
       .mockImplementationOnce(() => {
         // Fire done: true synchronously before this promise resolves (simulates race)
         messageHandler?.({ data: JSON.stringify({ done: true, fileCount: 0 }) })
         return Promise.resolve({ status: 202, json: () => Promise.resolve({ started: true }) })
       })
-      .mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 0 }) })
+      .mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 0 }) })
 
     render(<App />)
     await waitFor(() => expect(screen.getByRole('button', { name: /create index/i })).not.toBeDisabled())
@@ -86,7 +86,7 @@ describe('App', () => {
   })
 
   it('shows a run that was already in progress when the page loaded', async () => {
-    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 3, indexing: true }) })
+    fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 3, indexing: true }) })
     render(<App />)
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /indexing/i })).toBeDisabled()
@@ -112,7 +112,7 @@ describe('App', () => {
       Promise.resolve(
         url === '/api/index'
           ? { status: 202, json: () => Promise.resolve({ started: true }) }
-          : { json: () => Promise.resolve({ indexed: true, fileCount: 1, indexing: false }) },
+          : { ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 1, indexing: false }) },
       ),
     )
 
@@ -132,7 +132,7 @@ describe('App', () => {
 
   it('opens the re-index dialog with the update option focused', async () => {
     const user = userEvent.setup()
-    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 1 }) })
+    fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 1 }) })
     render(<App />)
 
     await user.click(await screen.findByRole('button', { name: /re-index/i }))
@@ -142,7 +142,7 @@ describe('App', () => {
 
   it('closes the re-index dialog on Escape without starting a run', async () => {
     const user = userEvent.setup()
-    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 1 }) })
+    fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 1 }) })
     render(<App />)
 
     await user.click(await screen.findByRole('button', { name: /re-index/i }))
@@ -152,8 +152,67 @@ describe('App', () => {
     expect(fetch).not.toHaveBeenCalledWith('/api/index', expect.anything())
   })
 
+  it('does not get stuck in indexing when the other run ends before the 409 arrives', async () => {
+    const user = userEvent.setup()
+    let messageHandler = null
+    const mockES = { close: vi.fn() }
+    Object.defineProperty(mockES, 'onmessage', {
+      set(fn) {
+        messageHandler = fn
+      },
+      configurable: true,
+    })
+    globalThis.EventSource = vi.fn(function () {
+      return mockES
+    })
+    fetch.mockImplementation((url) => {
+      if (url !== '/api/index') {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 1 }) })
+      }
+      // A scheduled run was going; it finishes while the refusal is on its way.
+      messageHandler?.({ data: JSON.stringify({ done: true, fileCount: 0 }) })
+      return Promise.resolve({ status: 409, json: () => Promise.resolve({ error: 'Indexing already in progress' }) })
+    })
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /re-index/i }))
+    await user.click(screen.getByRole('button', { name: /update/i }))
+
+    expect(await screen.findByRole('button', { name: /re-index/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /indexing/i })).not.toBeInTheDocument()
+  })
+
+  it('keeps the scan summary that arrives before the server confirmed the start', async () => {
+    const user = userEvent.setup()
+    let messageHandler = null
+    const mockES = { close: vi.fn() }
+    Object.defineProperty(mockES, 'onmessage', {
+      set(fn) {
+        messageHandler = fn
+      },
+      configurable: true,
+    })
+    globalThis.EventSource = vi.fn(function () {
+      return mockES
+    })
+    fetch.mockImplementation((url) => {
+      if (url !== '/api/index') {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 1 }) })
+      }
+      // A small tree is scanned before the 202 has made it back.
+      messageHandler?.({ data: JSON.stringify({ summary: true, scanned: 40, total: 3, moved: 0, removed: 0 }) })
+      return Promise.resolve({ status: 202, json: () => Promise.resolve({ started: true }) })
+    })
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: /re-index/i }))
+    await user.click(screen.getByRole('button', { name: /update/i }))
+
+    expect(await screen.findByText('3 of 40 files changed')).toBeInTheDocument()
+  })
+
   it('shows in the header how many files are indexed', async () => {
-    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 42 }) })
+    fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 42 }) })
     render(<App />)
     expect(await screen.findByText(/42 files/)).toHaveTextContent('42 files indexed')
   })
@@ -172,7 +231,7 @@ describe('App index settings', () => {
 
   it('shows the settings in a dialog opened from the header', async () => {
     const user = userEvent.setup()
-    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 2, settings }) })
+    fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 2, settings }) })
     render(<App />)
 
     await user.click(await screen.findByRole('button', { name: 'Index settings' }))
@@ -181,17 +240,47 @@ describe('App index settings', () => {
     expect(within(dialog).getByText('/docs')).toBeInTheDocument()
     expect(within(dialog).getByText('.pdf')).toBeInTheDocument()
     expect(within(dialog).getByText('_*')).toBeInTheDocument()
-    // The values came with the status that was loaded anyway; opening asks for nothing.
-    expect(fetch).toHaveBeenCalledOnce()
 
     await user.click(within(dialog).getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('shows what the server runs with now, not what it ran with when the page loaded', async () => {
+    const user = userEvent.setup()
+    // The server was restarted with another EXCLUDE after the page had loaded.
+    fetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () =>
+          Promise.resolve({ indexed: true, fileCount: 2, settings, lastScan: { excludedDirs: 4, excludedFiles: 0 } }),
+      })
+      .mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            indexed: true,
+            fileCount: 2,
+            settings: { ...settings, exclude: ['Archive/old'] },
+            lastScan: null,
+          }),
+      })
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Index settings' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Index settings' })
+    expect(await within(dialog).findByText('Archive/old')).toBeInTheDocument()
+    expect(within(dialog).queryByText('_*')).not.toBeInTheDocument()
+    expect(within(dialog).queryByText(/the last run/i)).not.toBeInTheDocument()
+  })
+
   it('tells in the dialog what the last scan skipped', async () => {
     const user = userEvent.setup()
     const lastScan = { excludedDirs: 2, excludedFiles: 1 }
-    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 2, settings, lastScan }) })
+    fetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ indexed: true, fileCount: 2, settings, lastScan }),
+    })
     render(<App />)
 
     await user.click(await screen.findByRole('button', { name: 'Index settings' }))
@@ -200,13 +289,13 @@ describe('App index settings', () => {
   })
 
   it('offers the settings before an index exists', async () => {
-    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: false, fileCount: 0, settings }) })
+    fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: false, fileCount: 0, settings }) })
     render(<App />)
     expect(await screen.findByRole('button', { name: 'Index settings' })).toBeInTheDocument()
   })
 
   it('offers no settings as long as the server has not sent any', async () => {
-    fetch.mockResolvedValue({ json: () => Promise.resolve({ indexed: true, fileCount: 2 }) })
+    fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 2 }) })
     render(<App />)
     await screen.findByRole('button', { name: /re-index/i })
     expect(screen.queryByRole('button', { name: 'Index settings' })).not.toBeInTheDocument()

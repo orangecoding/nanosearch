@@ -273,9 +273,12 @@ export default function App() {
         setProgress(null)
         setAppStatus('ready')
         refetch()
+      } else if (event.summary) {
+        // The first event of every run, so nothing of an earlier run survives it.
+        setProgress(event)
       } else {
-        // Events are merged rather than replaced: the scan summary arrives once,
-        // up front, and has to survive every per-file progress event after it.
+        // Merged rather than replaced: the scan summary arrives once, up front,
+        // and has to survive every per-file progress event after it.
         setProgress((prev) => ({ ...prev, ...event }))
       }
     },
@@ -337,18 +340,15 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ full }),
       })
-      if (res.status === 202) {
-        // Drop the previous run's numbers so they cannot bleed into this one.
-        setProgress(null)
+      // 409: someone else started a run in the meantime - follow that one. Either
+      // run may already be over by now; then its `done` has shown the result.
+      if (res.status === 202 || res.status === 409) {
         if (donePendingRef.current) {
           donePendingRef.current = false
           refetch()
         } else {
           setAppStatus('indexing')
         }
-      } else if (res.status === 409) {
-        // Someone else started a run in the meantime - follow that one.
-        setAppStatus('indexing')
       }
     },
     [refetch],
@@ -394,7 +394,15 @@ export default function App() {
         fileCount={fileCount}
         percent={progress?.percent}
         onReindex={() => setReindexOpen(true)}
-        onShowSettings={settings ? () => setSettingsOpen(true) : undefined}
+        onShowSettings={
+          settings
+            ? () => {
+                setSettingsOpen(true)
+                // The settings change with a server restart, which an open page does not notice.
+                refetch()
+              }
+            : undefined
+        }
       />
       <main className={`app-main${isViewerOpen ? ' app-main--wide' : ''}`}>
         <h1 className="sr-only">nanosearch, full-text search for your documents</h1>

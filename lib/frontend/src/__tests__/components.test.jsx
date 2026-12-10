@@ -4,7 +4,8 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, act, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
+import { render, screen, act, waitFor, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Dialog } from '../components/Dialog.jsx'
 import { DocumentViewer } from '../components/DocumentViewer.jsx'
@@ -406,12 +407,48 @@ describe('Dialog', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it('closes on Escape', async () => {
+  it('asks to close once per Escape, also while the owner keeps it open', async () => {
     const user = userEvent.setup()
+    // A mock that does not unmount the dialog, so the browser's own `cancel`
+    // still reaches it after the key press.
     const onClose = vi.fn()
     renderDialog(onClose)
     await user.keyboard('{Escape}')
     expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  describe('handing the focus back', () => {
+    /** A button that opens the dialog, and a dialog that goes away on close. */
+    function Opener() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open settings
+          </button>
+          {open && (
+            <Dialog title="Index settings" subtitle="What gets indexed." onClose={() => setOpen(false)}>
+              <p>Body text</p>
+            </Dialog>
+          )}
+        </>
+      )
+    }
+
+    it.each([
+      ['the close button', (user) => user.click(screen.getByRole('button', { name: 'Close' }))],
+      ['Escape', (user) => user.keyboard('{Escape}')],
+    ])('returns the focus to the button that opened it after closing through %s', async (_, close) => {
+      const user = userEvent.setup()
+      render(<Opener />)
+      await user.click(screen.getByRole('button', { name: 'Open settings' }))
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+
+      await close(user)
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Open settings' })).toHaveFocus()
+    })
   })
 
   it('closes on a click on the backdrop, not on a click inside the panel', async () => {
@@ -437,9 +474,34 @@ describe('Dialog', () => {
     ])
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  it('stays open when a press on the backdrop is let go inside the panel', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    renderDialog(onClose)
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: screen.getByRole('dialog') },
+      { target: screen.getByText('Body text') },
+      { keys: '[/MouseLeft]' },
+    ])
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('stays open when the second click of a double-click on its opener lands on the backdrop', () => {
+    const onClose = vi.fn()
+    renderDialog(onClose)
+    // The first click opened the dialog; the second one now hits the backdrop.
+    const dialog = screen.getByRole('dialog')
+    fireEvent.mouseDown(dialog, { detail: 2 })
+    fireEvent.mouseUp(dialog, { detail: 2 })
+    fireEvent.click(dialog, { detail: 2 })
+    expect(onClose).not.toHaveBeenCalled()
+  })
 })
 
 describe('IndexSettingsDialog', () => {
+  afterEach(() => vi.restoreAllMocks())
+
   const settings = {
     searchDirs: ['/volume1/documents', '/volume1/scans'],
     extensions: ['.pdf', '.docx'],
@@ -470,7 +532,6 @@ describe('IndexSettingsDialog', () => {
     render(<IndexSettingsDialog settings={{ ...settings, extensions: ['.pdf', '.pdf'] }} onClose={() => {}} />)
     expect(valuesOf('File types')).toEqual(['.pdf', '.pdf'])
     expect(errors).not.toHaveBeenCalled()
-    errors.mockRestore()
   })
 
   it.each([
