@@ -18,6 +18,7 @@ import {
   FileIcon,
 } from './Icons.jsx'
 import { shouldIgnoreShortcut } from '../keyboard.js'
+import { useCopy } from '../hooks/useCopy.js'
 
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 
@@ -235,29 +236,6 @@ function highlightHtml(html, matcher) {
   return { content: count === 0 ? html : doc.body.innerHTML, count }
 }
 
-/**
- * Copies text through a temporary selection, for browsers that refuse the
- * Clipboard API (it needs a secure context, which a LAN address over http is not).
- * @param {string} text
- * @returns {boolean}
- */
-function copyWithSelection(text) {
-  const area = document.createElement('textarea')
-  area.value = text
-  area.setAttribute('readonly', '')
-  area.style.position = 'fixed'
-  area.style.opacity = '0'
-  document.body.append(area)
-  area.select()
-  try {
-    return document.execCommand('copy')
-  } catch {
-    return false
-  } finally {
-    area.remove()
-  }
-}
-
 const COPY_LABELS = { idle: 'Copy', done: 'Copied', failed: 'Copy failed' }
 
 /**
@@ -284,18 +262,17 @@ const COPY_LABELS = { idle: 'Copy', done: 'Copied', failed: 'Copy failed' }
  */
 export function DocumentViewer({ result, results = [], onSelect, onBack, highlight }) {
   const [fetchedContent, setFetchedContent] = useState(null)
-  const [copyState, setCopyState] = useState('idle')
+  const { state: copyState, copy, reset: resetCopy } = useCopy()
   const [activeHit, setActiveHit] = useState(-1)
   const [shownPath, setShownPath] = useState(result.path)
   const bodyRef = useRef(null)
-  const copyTimer = useRef(null)
 
   // Another result was picked: start over instead of showing the old file's state.
   if (shownPath !== result.path) {
     setShownPath(result.path)
     setFetchedContent(null)
     setActiveHit(-1)
-    setCopyState('idle')
+    resetCopy()
   }
 
   const ext = getExt(result.filename)
@@ -362,20 +339,7 @@ export function DocumentViewer({ result, results = [], onSelect, onBack, highlig
     [hitCount],
   )
 
-  const copyPath = useCallback(async () => {
-    let ok
-    try {
-      await navigator.clipboard.writeText(result.path)
-      ok = true
-    } catch {
-      ok = copyWithSelection(result.path)
-    }
-    setCopyState(ok ? 'done' : 'failed')
-    clearTimeout(copyTimer.current)
-    copyTimer.current = setTimeout(() => setCopyState('idle'), 1600)
-  }, [result.path])
-
-  useEffect(() => () => clearTimeout(copyTimer.current), [])
+  const copyPath = useCallback(() => copy(result.path), [copy, result.path])
 
   useEffect(() => {
     function onKeyDown(e) {

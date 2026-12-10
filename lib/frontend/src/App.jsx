@@ -11,8 +11,8 @@ import { StatusBanner } from './components/StatusBanner.jsx'
 import { QueryBuilder } from './components/QueryBuilder.jsx'
 import { DocumentViewer } from './components/DocumentViewer.jsx'
 import { Dialog } from './components/Dialog.jsx'
-import { IndexSettingsDialog } from './components/IndexSettingsDialog.jsx'
-import { AlertIcon, HeartIcon, InfoIcon, RefreshIcon, SearchIcon, SlidersIcon } from './components/Icons.jsx'
+import { SettingsDialog } from './components/SettingsDialog.jsx'
+import { AlertIcon, GearIcon, HeartIcon, RefreshIcon, SearchIcon, SlidersIcon } from './components/Icons.jsx'
 import { useIndexStatus } from './hooks/useIndexStatus.js'
 import { useSSE } from './hooks/useSSE.js'
 import { useSearch } from './hooks/useSearch.js'
@@ -31,6 +31,16 @@ const PLACEHOLDERS = {
   'no-index': 'Search opens once the index is built',
   indexing: 'Search is back as soon as indexing finishes',
   ready: 'Search names, numbers, phrases…',
+}
+
+/**
+ * The document a link from the MCP server points at: /?file=<path>&q=<search words>.
+ * @returns {{ path: string, query: string } | null}
+ */
+function readDocumentLink() {
+  const params = new URLSearchParams(window.location.search)
+  const path = params.get('file')
+  return path ? { path, query: params.get('q') ?? '' } : null
 }
 
 /**
@@ -68,7 +78,7 @@ function StatusChip({ appStatus, fileCount, percent }) {
 }
 
 /**
- * Sticky header with the wordmark, the index status, the index settings and
+ * Sticky header with the wordmark, the index status, the settings and
  * the re-index action. The settings button is left out without `onShowSettings`.
  * @param {{ appStatus: AppStatus, fileCount: number, percent?: number, onReindex: () => void, onShowSettings?: () => void }} props
  */
@@ -89,11 +99,11 @@ function Header({ appStatus, fileCount, percent, onReindex, onShowSettings }) {
           <button
             type="button"
             className="btn btn--ghost header-settings"
-            aria-label="Index settings"
+            aria-label="Settings"
             onClick={onShowSettings}
           >
-            <InfoIcon />
-            <span className="header-settings-label">Index settings</span>
+            <GearIcon />
+            <span className="header-settings-label">Settings</span>
           </button>
         )}
         {appStatus === 'ready' && (
@@ -235,6 +245,9 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [tab, setTab] = useState('search')
   const [selectedResult, setSelectedResult] = useState(null)
+  // Read once on load. Later changes of the address come from this page itself.
+  const [documentLink] = useState(readDocumentLink)
+  const [missingLink, setMissingLink] = useState(null)
 
   const searchBoxRef = useRef(null)
   const resultListRef = useRef(null)
@@ -317,6 +330,38 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [isViewerOpen, tab, isReady])
 
+  // A link from the MCP server opens its document right away, the same view as
+  // picking it from the results, with the search words in the box behind it.
+  useEffect(() => {
+    if (!documentLink) return
+    let ignored = false
+    if (documentLink.query) setQuery(documentLink.query)
+    fetch(`/api/file/info?path=${encodeURIComponent(documentLink.path)}`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`GET /api/file/info answered ${res.status}`))))
+      .then((file) => {
+        if (!ignored) setSelectedResult({ ...file, snippet: '' })
+      })
+      .catch(() => {
+        if (!ignored) setMissingLink(documentLink.path)
+      })
+    return () => {
+      ignored = true
+    }
+  }, [documentLink, setQuery])
+
+  // The address names the open document, so a reload or a bookmark shows it again.
+  useEffect(() => {
+    const params = new URLSearchParams()
+    if (selectedResult) {
+      params.set('file', selectedResult.path)
+      if (tab === 'search' && query.trim()) params.set('q', query.trim())
+    }
+    const search = params.toString() ? `?${params}` : ''
+    if (window.location.search !== search) {
+      window.history.replaceState(null, '', `${window.location.pathname}${search}${window.location.hash}`)
+    }
+  }, [selectedResult, query, tab])
+
   // A newly opened preview starts at the top of the page.
   useEffect(() => {
     if (selectedResult) window.scrollTo?.(0, 0)
@@ -364,6 +409,7 @@ export default function App() {
   )
 
   const handleOpen = useCallback((result) => {
+    setMissingLink(null)
     setSelectedResult(result)
   }, [])
 
@@ -417,6 +463,14 @@ export default function App() {
           />
         ) : (
           <>
+            {missingLink && (
+              <div className="callout callout--danger" role="alert">
+                <AlertIcon size={18} />
+                <span>
+                  The linked document is not in the index: <code>{missingLink}</code>
+                </span>
+              </div>
+            )}
             <section className="search-section" aria-label="Search">
               {isReady && (
                 <div className="search-toolbar">
@@ -524,7 +578,7 @@ export default function App() {
 
         {reindexOpen && <ReindexDialog onChoice={handleReindexChoice} onClose={() => setReindexOpen(false)} />}
         {settingsOpen && settings && (
-          <IndexSettingsDialog settings={settings} lastScan={lastScan} onClose={() => setSettingsOpen(false)} />
+          <SettingsDialog settings={settings} lastScan={lastScan} onClose={() => setSettingsOpen(false)} />
         )}
       </main>
       <Footer />

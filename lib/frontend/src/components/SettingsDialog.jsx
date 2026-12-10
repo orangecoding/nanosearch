@@ -3,8 +3,9 @@
  * Licensed under Apache-2.0 with Commons Clause and Attribution/Naming Clause
  */
 
-import { useId } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Dialog } from './Dialog.jsx'
+import { McpSettings } from './McpSettings.jsx'
 
 /**
  * One group of configured values, or a sentence saying what it means to have none.
@@ -73,15 +74,11 @@ function skippedSentence({ excludedDirs, excludedFiles }, patternCount) {
  * Read-only view of what the server indexes: folders, file types and exclude
  * patterns. A file that is missing from the search is usually outside of these.
  * With `lastScan` it also tells how much the exclude patterns kept out of the last run.
- * @param {{ settings: import('../hooks/useIndexStatus.js').IndexSettings, lastScan?: import('../hooks/useIndexStatus.js').LastScan | null, onClose: () => void }} props
+ * @param {{ settings: import('../hooks/useIndexStatus.js').IndexSettings, lastScan?: import('../hooks/useIndexStatus.js').LastScan | null }} props
  */
-export function IndexSettingsDialog({ settings, lastScan = null, onClose }) {
+function IndexSettings({ settings, lastScan = null }) {
   return (
-    <Dialog
-      title="Index settings"
-      subtitle="What nanosearch indexes. Set on the server, read-only here."
-      onClose={onClose}
-    >
+    <>
       <SettingsGroup
         label="Folders"
         variable="SEARCH_DIRS"
@@ -105,6 +102,60 @@ export function IndexSettingsDialog({ settings, lastScan = null, onClose }) {
         )}
         <p className="settings-note">Hidden folders (names starting with a dot) are always skipped.</p>
       </SettingsGroup>
+    </>
+  )
+}
+
+const TABS = [
+  { id: 'index', label: 'Index', subtitle: 'What nanosearch indexes. Set on the server, read-only here.' },
+  { id: 'mcp', label: 'MCP', subtitle: 'Let Claude and other AI assistants search your documents.' },
+]
+
+/**
+ * The settings, one tab each: what gets indexed, and the MCP server.
+ * The MCP tab loads its data only once it is opened.
+ * @param {{ settings: import('../hooks/useIndexStatus.js').IndexSettings, lastScan?: import('../hooks/useIndexStatus.js').LastScan | null, onClose: () => void }} props
+ */
+export function SettingsDialog({ settings, lastScan = null, onClose }) {
+  const [active, setActive] = useState('index')
+  const tabRefs = useRef({})
+  const id = useId()
+  const tab = TABS.find((t) => t.id === active)
+
+  // Arrow keys move between the tabs, as in every other tab list.
+  function onTabKeyDown(e) {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
+    if (!step) return
+    e.preventDefault()
+    const next = TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length]
+    setActive(next.id)
+    tabRefs.current[next.id]?.focus()
+  }
+
+  return (
+    <Dialog title="Settings" subtitle={tab.subtitle} onClose={onClose}>
+      <div className="segmented settings-tabs" role="tablist" aria-label="Settings sections">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            ref={(el) => (tabRefs.current[t.id] = el)}
+            type="button"
+            role="tab"
+            id={`${id}-tab-${t.id}`}
+            className="segmented-option"
+            aria-selected={t.id === active}
+            aria-controls={`${id}-panel`}
+            tabIndex={t.id === active ? 0 : -1}
+            onClick={() => setActive(t.id)}
+            onKeyDown={onTabKeyDown}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div className="settings-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${active}`}>
+        {active === 'index' ? <IndexSettings settings={settings} lastScan={lastScan} /> : <McpSettings />}
+      </div>
     </Dialog>
   )
 }

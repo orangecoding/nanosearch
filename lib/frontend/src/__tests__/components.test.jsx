@@ -9,7 +9,7 @@ import { render, screen, act, waitFor, within, fireEvent } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { Dialog } from '../components/Dialog.jsx'
 import { DocumentViewer } from '../components/DocumentViewer.jsx'
-import { IndexSettingsDialog } from '../components/IndexSettingsDialog.jsx'
+import { SettingsDialog } from '../components/SettingsDialog.jsx'
 import { StatusBanner } from '../components/StatusBanner.jsx'
 import { ProgressOverlay } from '../components/ProgressOverlay.jsx'
 import { ResultItem } from '../components/ResultItem.jsx'
@@ -499,7 +499,7 @@ describe('Dialog', () => {
   })
 })
 
-describe('IndexSettingsDialog', () => {
+describe('SettingsDialog', () => {
   afterEach(() => vi.restoreAllMocks())
 
   const settings = {
@@ -520,7 +520,7 @@ describe('IndexSettingsDialog', () => {
   }
 
   it('lists folders, file types and exclude patterns under their own heading', () => {
-    render(<IndexSettingsDialog settings={settings} onClose={() => {}} />)
+    render(<SettingsDialog settings={settings} onClose={() => {}} />)
     expect(valuesOf('Folders')).toEqual(['/volume1/documents', '/volume1/scans'])
     expect(valuesOf('File types')).toEqual(['.pdf', '.docx'])
     expect(valuesOf('Excluded')).toEqual(['_*', 'Archive/old'])
@@ -529,7 +529,7 @@ describe('IndexSettingsDialog', () => {
   it('shows a value that is configured twice as often as it is configured', () => {
     // The configuration is not deduplicated, so values cannot serve as React keys.
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
-    render(<IndexSettingsDialog settings={{ ...settings, extensions: ['.pdf', '.pdf'] }} onClose={() => {}} />)
+    render(<SettingsDialog settings={{ ...settings, extensions: ['.pdf', '.pdf'] }} onClose={() => {}} />)
     expect(valuesOf('File types')).toEqual(['.pdf', '.pdf'])
     expect(errors).not.toHaveBeenCalled()
   })
@@ -539,24 +539,24 @@ describe('IndexSettingsDialog', () => {
     ['extensions', /no file types configured, so nothing is indexed/i],
     ['exclude', /no exclude patterns configured/i],
   ])('says what an empty %s list means', (field, message) => {
-    render(<IndexSettingsDialog settings={{ ...settings, [field]: [] }} onClose={() => {}} />)
+    render(<SettingsDialog settings={{ ...settings, [field]: [] }} onClose={() => {}} />)
     expect(screen.getByText(message)).toBeInTheDocument()
   })
 
   it('shows no such hint for a list that has entries', () => {
-    render(<IndexSettingsDialog settings={settings} onClose={() => {}} />)
+    render(<SettingsDialog settings={settings} onClose={() => {}} />)
     expect(screen.queryByText(/so nothing is indexed|no exclude patterns/i)).not.toBeInTheDocument()
   })
 
   it('mentions the hidden folders even when nothing is excluded', () => {
-    render(<IndexSettingsDialog settings={{ ...settings, exclude: [] }} onClose={() => {}} />)
+    render(<SettingsDialog settings={{ ...settings, exclude: [] }} onClose={() => {}} />)
     expect(screen.getByText(/hidden folders/i)).toBeInTheDocument()
   })
 
   it('closes through the close button', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
-    render(<IndexSettingsDialog settings={settings} onClose={onClose} />)
+    render(<SettingsDialog settings={settings} onClose={onClose} />)
     await user.click(screen.getByRole('button', { name: 'Close' }))
     expect(onClose).toHaveBeenCalledOnce()
   })
@@ -571,7 +571,7 @@ describe('IndexSettingsDialog', () => {
       [0, 5, 'The last run skipped 5 files because of these patterns.'],
       [0, 0, 'The last run skipped nothing because of these patterns.'],
     ])('puts %i folders and %i files into words', (excludedDirs, excludedFiles, sentence) => {
-      render(<IndexSettingsDialog settings={settings} lastScan={{ excludedDirs, excludedFiles }} onClose={() => {}} />)
+      render(<SettingsDialog settings={settings} lastScan={{ excludedDirs, excludedFiles }} onClose={() => {}} />)
       expect(screen.getByText(sentence)).toBeInTheDocument()
     })
 
@@ -579,30 +579,26 @@ describe('IndexSettingsDialog', () => {
       ['The last run skipped 2 files because of this pattern.', { excludedDirs: 0, excludedFiles: 2 }],
       ['The last run skipped nothing because of this pattern.', { excludedDirs: 0, excludedFiles: 0 }],
     ])('with a single pattern configured it says "%s"', (sentence, lastScan) => {
-      render(<IndexSettingsDialog settings={{ ...settings, exclude: ['_*'] }} lastScan={lastScan} onClose={() => {}} />)
+      render(<SettingsDialog settings={{ ...settings, exclude: ['_*'] }} lastScan={lastScan} onClose={() => {}} />)
       expect(screen.getByText(sentence)).toBeInTheDocument()
     })
 
     it('groups the digits of a large count the way the file count in the header does', () => {
       render(
-        <IndexSettingsDialog
-          settings={settings}
-          lastScan={{ excludedDirs: 0, excludedFiles: 12430 }}
-          onClose={() => {}}
-        />,
+        <SettingsDialog settings={settings} lastScan={{ excludedDirs: 0, excludedFiles: 12430 }} onClose={() => {}} />,
       )
       const files = (12430).toLocaleString()
       expect(screen.getByText(`The last run skipped ${files} files because of these patterns.`)).toBeInTheDocument()
     })
 
     it('says nothing about a run as long as the server has not scanned', () => {
-      render(<IndexSettingsDialog settings={settings} lastScan={null} onClose={() => {}} />)
+      render(<SettingsDialog settings={settings} lastScan={null} onClose={() => {}} />)
       expect(screen.queryByText(/the last run/i)).not.toBeInTheDocument()
     })
 
     it('says nothing about a run when no pattern is configured', () => {
       render(
-        <IndexSettingsDialog
+        <SettingsDialog
           settings={{ ...settings, exclude: [] }}
           lastScan={{ excludedDirs: 0, excludedFiles: 0 }}
           onClose={() => {}}
@@ -610,5 +606,110 @@ describe('IndexSettingsDialog', () => {
       )
       expect(screen.queryByText(/the last run/i)).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('SettingsDialog, MCP tab', () => {
+  const settings = { searchDirs: ['/docs'], extensions: ['.pdf'], exclude: [] }
+  const token = 'ns_mcp_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG'
+  const tools = [
+    { name: 'search_documents', title: 'Search documents', summary: 'Searches.', enabled: true },
+    { name: 'read_document', title: 'Read document', summary: 'Reads.', enabled: true },
+  ]
+
+  afterEach(() => vi.restoreAllMocks())
+
+  /** Answers the MCP settings API like the backend does and records every call. */
+  function mockApi(status = { token, tools }) {
+    let current = status
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+      if (url === '/api/mcp/token') current = { ...current, token: 'ns_mcp_rotatedrotatedrotatedrotatedrotated1234' }
+      const toolMatch = /^\/api\/mcp\/tools\/(\w+)$/.exec(url)
+      if (toolMatch) {
+        const { enabled } = JSON.parse(init.body)
+        current = { ...current, tools: current.tools.map((t) => (t.name === toolMatch[1] ? { ...t, enabled } : t)) }
+      }
+      return { ok: true, json: async () => current }
+    })
+  }
+
+  async function openMcpTab(user) {
+    render(<SettingsDialog settings={settings} onClose={() => {}} />)
+    await user.click(screen.getByRole('tab', { name: 'MCP' }))
+    return screen.findByRole('switch', { name: /search documents/i })
+  }
+
+  it('opens on the index tab and loads nothing for MCP until its tab is picked', () => {
+    const fetchSpy = mockApi()
+    render(<SettingsDialog settings={settings} onClose={() => {}} />)
+    expect(screen.getByRole('tab', { name: 'Index' })).toHaveAttribute('aria-selected', 'true')
+    expect(fetchSpy.mock.calls.filter(([url]) => String(url).startsWith('/api/mcp'))).toEqual([])
+  })
+
+  it('moves between the tabs with the arrow keys', async () => {
+    const user = userEvent.setup()
+    mockApi()
+    render(<SettingsDialog settings={settings} onClose={() => {}} />)
+    screen.getByRole('tab', { name: 'Index' }).focus()
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByRole('tab', { name: 'MCP' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: 'MCP' })).toHaveFocus()
+  })
+
+  it('shows the Claude Code command with the token hidden and copies it with the token', async () => {
+    const user = userEvent.setup()
+    mockApi()
+    await openMcpTab(user)
+    const command = screen.getByText(/claude mcp add/)
+    expect(command).toHaveTextContent(`${window.location.origin}/mcp`)
+    expect(command).not.toHaveTextContent(token)
+
+    await user.click(screen.getByRole('button', { name: 'Copy command' }))
+    expect(await navigator.clipboard.readText()).toBe(
+      `claude mcp add --transport http --scope user nanosearch ${window.location.origin}/mcp --header "Authorization: Bearer ${token}"`,
+    )
+  })
+
+  it('shows the token on request', async () => {
+    const user = userEvent.setup()
+    mockApi()
+    await openMcpTab(user)
+    await user.click(screen.getByRole('button', { name: 'Show' }))
+    expect(screen.getByText(token)).toBeInTheDocument()
+  })
+
+  it('switches a tool off through the API', async () => {
+    const user = userEvent.setup()
+    const fetchSpy = mockApi()
+    const toggle = await openMcpTab(user)
+    expect(toggle).toBeChecked()
+    await user.click(toggle)
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/mcp/tools/search_documents',
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ enabled: false }) }),
+    )
+    await waitFor(() => expect(screen.getByRole('switch', { name: /search documents/i })).not.toBeChecked())
+  })
+
+  it('rotates the token only after a confirmation', async () => {
+    const user = userEvent.setup()
+    const fetchSpy = mockApi()
+    await openMcpTab(user)
+    await user.click(screen.getByRole('button', { name: 'Rotate' }))
+    expect(fetchSpy).not.toHaveBeenCalledWith('/api/mcp/token', expect.anything())
+    expect(screen.getByText(/stops working at once/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Rotate token' }))
+    expect(fetchSpy).toHaveBeenCalledWith('/api/mcp/token', expect.objectContaining({ method: 'POST' }))
+    await user.click(screen.getByRole('button', { name: 'Show' }))
+    expect(await screen.findByText('ns_mcp_rotatedrotatedrotatedrotatedrotated1234')).toBeInTheDocument()
+  })
+
+  it('says so when the settings cannot be loaded', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 500 })
+    render(<SettingsDialog settings={settings} onClose={() => {}} />)
+    await user.click(screen.getByRole('tab', { name: 'MCP' }))
+    expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument()
   })
 })

@@ -25,7 +25,8 @@ A web-based full-text search tool for local directories. Point it at your folder
 - A query builder for when plain search isn't enough: combine words with AND or OR, exclude others, and it tells you in plain words (and as the raw FTS query) what you are searching for
 - Incremental re-indexing based on content hashes, so only new or edited files get extracted again. Moved and renamed files are recognised by their content and re-linked without reading them a second time
 - Re-indexing asks first: a quick update, or a full reset that rebuilds everything. An automatic re-scan every few hours is optional (`RESCAN_INTERVAL_HOURS`)
-- "Index settings" in the header shows which folders, file types and exclude patterns are active. That usually answers "why can't I find this file?" without a look at the server
+- "Settings" in the header shows which folders, file types and exclude patterns are active. That usually answers "why can't I find this file?" without a look at the server
+- A built-in MCP server, so Claude can search your documents, narrow the hits down with you and hand you a link that opens the file in nanosearch. See [MCP server](#mcp-server)
 - OCR for scanned PDFs and images, German and English (Tesseract.js locally, the Tesseract CLI in Docker)
 - Reads PDF, Word (DOCX), RTF, HTML, Markdown and plain text formats like TXT, CSV, JSON, YAML, XML or LOG. JPG, PNG and TIFF go through OCR. Only extensions listed in `EXTENSIONS` are indexed
 - Live progress while indexing, with a time estimate. Closing the tab does not stop the run
@@ -142,8 +143,35 @@ EXCLUDE=_*,@Recycle,Archive/old,*.draft.txt
 - `*` matches anything except `/`, `**` also matches `/`, `?` matches one character. Matching is case-insensitive.
 - A folder that matches is skipped together with everything below it. Hidden folders (names starting with `.`) are always skipped.
 - Files that were indexed before and are now excluded disappear from the index on the next update.
-- **Index settings** in the header shows how many folders and files the last run skipped because of `EXCLUDE`. A skipped folder counts once, whatever is inside it, and a file only counts if its extension is listed in `EXTENSIONS`. The numbers are kept in memory, so after a restart the line is missing until the next run.
+- The **Index** tab of **Settings** in the header shows how many folders and files the last run skipped because of `EXCLUDE`. A skipped folder counts once, whatever is inside it, and a file only counts if its extension is listed in `EXTENSIONS`. The numbers are kept in memory, so after a restart the line is missing until the next run.
 - In a `.env` file, put the value in double quotes if it contains `#` (`EXCLUDE="#*,_*"`), otherwise the rest of the line is read as a comment.
+
+---
+
+## MCP server
+
+nanosearch serves an MCP server at `/mcp`, so Claude Code (or any other MCP client) can search
+your documents. **Settings → MCP** has the command that adds it to Claude Code, the access token
+and a switch per tool:
+
+| Tool                | What it does                                                                                                                                    |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search_documents`  | Full-text search with filters: words that must, may or must not appear, file types, folder, last change. Returns file names, paths and snippets |
+| `get_document_link` | A link to `/?file=<path>` that opens one document in the viewer, with the search words highlighted                                              |
+| `read_document`     | Sends the extracted text of one document to the assistant                                                                                       |
+
+All tools are on by default. The usual flow: Claude searches, narrows the list down with you,
+asks which file you mean and gives you the link.
+
+`read_document` never reads without your OK. Claude is told to ask first and name every
+document, and on top of that nanosearch itself asks you to confirm each read through the
+client's own dialog (MCP elicitation), which the model cannot answer for you. A client that
+cannot show such a dialog gets no document text at all. Claude Code can.
+
+The token protects `/mcp` only. The web UI and its API have no login, so anyone who can open
+nanosearch can also read the token there. Rotate it in Settings when it leaked; every client
+then needs the new command. Links point at the address the client used to reach nanosearch,
+so behind a reverse proxy pass `X-Forwarded-Host` and `X-Forwarded-Proto`.
 
 ---
 

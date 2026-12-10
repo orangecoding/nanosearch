@@ -234,9 +234,9 @@ describe('App index settings', () => {
     fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 2, settings }) })
     render(<App />)
 
-    await user.click(await screen.findByRole('button', { name: 'Index settings' }))
+    await user.click(await screen.findByRole('button', { name: 'Settings' }))
 
-    const dialog = screen.getByRole('dialog', { name: 'Index settings' })
+    const dialog = screen.getByRole('dialog', { name: 'Settings' })
     expect(within(dialog).getByText('/docs')).toBeInTheDocument()
     expect(within(dialog).getByText('.pdf')).toBeInTheDocument()
     expect(within(dialog).getByText('_*')).toBeInTheDocument()
@@ -266,9 +266,9 @@ describe('App index settings', () => {
       })
     render(<App />)
 
-    await user.click(await screen.findByRole('button', { name: 'Index settings' }))
+    await user.click(await screen.findByRole('button', { name: 'Settings' }))
 
-    const dialog = screen.getByRole('dialog', { name: 'Index settings' })
+    const dialog = screen.getByRole('dialog', { name: 'Settings' })
     expect(await within(dialog).findByText('Archive/old')).toBeInTheDocument()
     expect(within(dialog).queryByText('_*')).not.toBeInTheDocument()
     expect(within(dialog).queryByText(/the last run/i)).not.toBeInTheDocument()
@@ -283,7 +283,7 @@ describe('App index settings', () => {
     })
     render(<App />)
 
-    await user.click(await screen.findByRole('button', { name: 'Index settings' }))
+    await user.click(await screen.findByRole('button', { name: 'Settings' }))
 
     expect(screen.getByText(/skipped 2 folders and 1 file because of this pattern/i)).toBeInTheDocument()
   })
@@ -291,13 +291,58 @@ describe('App index settings', () => {
   it('offers the settings before an index exists', async () => {
     fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: false, fileCount: 0, settings }) })
     render(<App />)
-    expect(await screen.findByRole('button', { name: 'Index settings' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Settings' })).toBeInTheDocument()
   })
 
   it('offers no settings as long as the server has not sent any', async () => {
     fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ indexed: true, fileCount: 2 }) })
     render(<App />)
     await screen.findByRole('button', { name: /re-index/i })
-    expect(screen.queryByRole('button', { name: 'Index settings' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument()
+  })
+})
+
+describe('App, links to a document', () => {
+  const file = { path: '/docs/Steuern/bescheid.pdf', filename: 'bescheid.pdf', type: 'pdf' }
+
+  beforeEach(() => {
+    globalThis.EventSource = vi.fn(function () {
+      return { onmessage: null, onerror: null, close: vi.fn() }
+    })
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    window.history.replaceState(null, '', '/')
+  })
+
+  /** Serves the API with `info` as the answer about the linked file. */
+  function mockApi(info) {
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (url.startsWith('/api/file/info')) return info
+      if (url.startsWith('/api/search')) return { ok: true, json: async () => [] }
+      return { ok: true, json: async () => ({ indexed: true, fileCount: 1 }) }
+    })
+  }
+
+  it('opens the linked document, and the search for its words behind it', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState(null, '', `/?file=${encodeURIComponent(file.path)}&q=bescheid`)
+    const fetchSpy = mockApi({ ok: true, json: async () => file })
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'bescheid.pdf' })).toBeInTheDocument()
+    expect(fetchSpy).toHaveBeenCalledWith(`/api/file/info?path=${encodeURIComponent(file.path)}`)
+    expect(new URLSearchParams(window.location.search).get('file')).toBe(file.path)
+
+    await user.click(screen.getByRole('button', { name: /results/i }))
+    expect(screen.getByRole('searchbox')).toHaveValue('bescheid')
+    expect(window.location.search).toBe('')
+  })
+
+  it('says so when the linked document is not in the index', async () => {
+    window.history.replaceState(null, '', '/?file=%2Fgone.pdf')
+    mockApi({ ok: false, status: 404 })
+    render(<App />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('The linked document is not in the index: /gone.pdf')
   })
 })
