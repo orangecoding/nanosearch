@@ -199,4 +199,4 @@ Open `http://localhost:5173`, click **Create index**, then search. Vite forwards
 
 ## License
 
-Apache-2.0, see [LICENSE](LICENSE). Made by [orange-coding.net](https://orange-coding.net/).
+Apache-2.0, see [LICENSE](LICENSE). Made by [Christian Kellner](https://orange-coding.net/).
